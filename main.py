@@ -12,8 +12,8 @@ import httpx
 
 SEARCH_CACHE_TTL_SECONDS = 900  # 15 minutit
 SEARCH_CACHE_MAX_ENTRIES = 256
-SEARCH_TIMEOUT_SECONDS = 25.0
-STORE_TASK_TIMEOUT_SECONDS = 18.0
+SEARCH_TIMEOUT_SECONDS = 60.0
+STORE_TASK_TIMEOUT_SECONDS = 35.0
 
 HEADERS = {
     "User-Agent": (
@@ -588,7 +588,7 @@ async def scrape_vanaraamat(
     client: httpx.AsyncClient,
     query: str,
     include_content_search: bool = False,
-    limit: int = 50,
+    limit: int = 30,
 ) -> List[dict]:
     """Otsib raamatuid lehelt vanaraamat.ee POST päringuga ja rikastab tootelehe andmetega."""
     q = (query or "").strip()
@@ -887,7 +887,7 @@ async def _fetch_antikvariaat_endpoint(
     all_found: List[dict] = []
     visited = set()
     queue = [base_search_url]
-    max_pages = 6
+    max_pages = 3
 
     while queue and len(visited) < max_pages:
         current_url = queue.pop(0)
@@ -1164,7 +1164,7 @@ async def scrape_vaimuvara(client: httpx.AsyncClient, query: str) -> List[dict]:
         seen_links = set()
         visited_pages = set()
         page_queue = [None]
-        max_pages = 6
+        max_pages = 3
 
         while page_queue and len(visited_pages) < max_pages:
             page_url = page_queue.pop(0)
@@ -2627,9 +2627,9 @@ async def scrape_raamatukoi(
         return []
 
     api_url = "https://raamatukoi.ee/api/search"
-    limit = 50
+    limit = 30
     offset = 0
-    max_pages = 5
+    max_pages = 2
     pages_fetched = 0
     seen_links = set()
     candidates: List[dict] = []
@@ -2792,7 +2792,7 @@ async def scrape_raamatukoi(
             offset += limit
 
         if candidates:
-            sem = asyncio.Semaphore(8)
+            sem = asyncio.Semaphore(5)
             fetched_details = await asyncio.gather(
                 *[
                     _fetch_raamatukoi_details(client, c["link"], sem)
@@ -2939,7 +2939,7 @@ async def scrape_rahvaraamat(client: httpx.AsyncClient, query: str) -> List[dict
             params={
                 "name": q_clean,
                 "locale": "et",
-                "per-page": 50,
+                "per-page": 25,
             },
             headers={
                 **HEADERS,
