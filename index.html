@@ -1,0 +1,813 @@
+<!DOCTYPE html>
+<html lang="et">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Raamatute ja antikvariaatide koondotsing</title>
+  <style>
+    :root {
+      --bg: #f3f5f8;
+      --card-bg: #ffffff;
+      --edition-bg: #f8fafc;
+      --text-main: #1e293b;
+      --text-muted: #64748b;
+      --border: #e2e8f0;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --best-bg: #ecfdf5;
+      --best-text: #047857;
+      --best-border: #a7f3d0;
+    }
+
+    * {
+      box-sizing: border-box;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text-main);
+      margin: 0;
+      padding: 24px 16px;
+      line-height: 1.5;
+    }
+
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 24px;
+    }
+
+    h1 {
+      margin: 0 0 6px 0;
+      font-size: 26px;
+      color: #0f172a;
+    }
+
+    .subtitle {
+      margin: 0;
+      font-size: 14px;
+      color: var(--text-muted);
+    }
+
+    .search-box {
+      display: flex;
+      gap: 10px;
+      margin-bottom: 18px;
+    }
+
+    .search-box input {
+      flex: 1;
+      padding: 13px 16px;
+      font-size: 16px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      outline: none;
+      background: #fff;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .search-box input:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+    }
+
+    .search-box button {
+      padding: 13px 26px;
+      font-size: 16px;
+      font-weight: 600;
+      background-color: var(--primary);
+      color: white;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    .search-box button:hover {
+      background-color: var(--primary-hover);
+    }
+
+    .search-box button:disabled {
+      background-color: #94a3b8;
+      cursor: not-allowed;
+    }
+
+    .toolbar {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      margin-bottom: 20px;
+      padding: 14px 16px;
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
+    .toolbar-row {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .filter-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .filter-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+      margin-right: 4px;
+    }
+
+    .filter-btn {
+      padding: 6px 12px;
+      font-size: 13px;
+      font-weight: 500;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      color: var(--text-main);
+      border-radius: 20px;
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+
+    .filter-btn:hover {
+      background: #e2e8f0;
+    }
+
+    .filter-btn.active {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+
+    .toggle-multi {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      color: var(--text-main);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .sort-select, .year-input {
+      padding: 6px 10px;
+      border-radius: 6px;
+      border: 1px solid #cbd5e1;
+      font-size: 13px;
+      background: #f8fafc;
+      color: var(--text-main);
+    }
+
+    .year-input {
+      width: 75px;
+      text-align: center;
+    }
+
+    .status {
+      text-align: center;
+      font-size: 15px;
+      margin: 20px 0;
+      color: var(--text-muted);
+    }
+
+    .section-divider {
+      margin: 28px 0 14px 0;
+      padding-bottom: 6px;
+      border-bottom: 2px solid #cbd5e1;
+      font-size: 14px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+    }
+
+    .book-card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+      margin-bottom: 18px;
+      padding: 18px;
+    }
+
+    .book-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      margin-bottom: 4px;
+    }
+
+    .book-title {
+      font-size: 19px;
+      font-weight: 700;
+      margin: 0;
+      color: #0f172a;
+    }
+
+    .multi-badge {
+      background: #eff6ff;
+      color: #1d4ed8;
+      border: 1px solid #bfdbfe;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 12px;
+      white-space: nowrap;
+    }
+
+    .book-author {
+      font-size: 14px;
+      color: var(--text-muted);
+      margin-bottom: 14px;
+      font-weight: 500;
+    }
+
+    .editions-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .edition-box {
+      background: var(--edition-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+    }
+
+    .edition-header {
+      font-size: 14px;
+      font-weight: 700;
+      color: #0f172a;
+      margin-bottom: 10px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .edition-body {
+      display: flex;
+      gap: 16px;
+      align-items: flex-start;
+    }
+
+    .cover-wrapper {
+      width: 84px;
+      height: 118px;
+      border-radius: 6px;
+      background-color: #f1f5f9;
+      border: 1px solid var(--border);
+      flex-shrink: 0;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: #94a3b8;
+      font-size: 11px;
+      text-align: center;
+      padding: 5px;
+    }
+
+    .book-cover {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .offers-list {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .offer-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      background: #ffffff;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+
+    .offer-item.best-offer {
+      background: var(--best-bg);
+      border-color: var(--best-border);
+    }
+
+    .offer-main {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+
+    .offer-top-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .store-badge {
+      font-size: 12px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 4px;
+      color: #fff;
+    }
+
+    .store-raamatukoi { background-color: #d97706; }
+    .store-vanaraamat { background-color: #059669; }
+    .store-antikvariaat { background-color: #4f46e5; }
+    .store-vaimuvara { background-color: #0284c7; }
+    .store-raamaturinglus { background-color: #0d9488; }
+    .store-kasutatudraamat { background-color: #9333ea; }
+    .store-raamaturead { background-color: #db2777; }
+    .store-rahvaraamat { background-color: #16a34a; color: #fff; }
+    .store-default { background-color: #475569; }
+
+    .price-tag {
+      font-weight: 700;
+      color: #0f172a;
+      font-size: 16px;
+    }
+
+    .best-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      background: #10b981;
+      color: white;
+      padding: 2px 6px;
+      border-radius: 4px;
+    }
+
+    .offer-details {
+      font-size: 13px;
+      color: var(--text-muted);
+    }
+
+    .buy-btn {
+      text-decoration: none;
+      background: #ffffff;
+      color: var(--primary);
+      border: 1px solid #cbd5e1;
+      padding: 7px 14px;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      transition: all 0.15s;
+    }
+
+    .buy-btn:hover {
+      background: var(--primary);
+      color: white;
+      border-color: var(--primary);
+    }
+
+    .scroll-top-wrap {
+      text-align: center;
+      margin: 28px 0 12px 0;
+    }
+
+    .scroll-top-btn {
+      padding: 10px 22px;
+      font-size: 14px;
+      font-weight: 600;
+      background-color: #ffffff;
+      color: var(--text-main);
+      border: 1px solid #cbd5e1;
+      border-radius: 20px;
+      cursor: pointer;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+      transition: all 0.15s;
+    }
+
+    .scroll-top-btn:hover {
+      background-color: var(--primary);
+      color: #ffffff;
+      border-color: var(--primary);
+    }
+
+    @media (max-width: 600px) {
+      .edition-body {
+        flex-direction: column;
+      }
+      .cover-wrapper {
+        width: 76px;
+        height: 106px;
+      }
+      .offer-item {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .buy-btn {
+        width: 100%;
+        text-align: center;
+      }
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <header>
+    <h1>Raamatute koondotsing</h1>
+    <p class="subtitle">Reaalajas ristpäring: Raamatukoi • Vanaraamat • Antikvariaat • Vaimuvara • Raamaturinglus • KasutatudRaamat • Raamaturead • Rahva Raamat</p>
+  </header>
+
+  <div class="search-box">
+    <input
+      type="text"
+      id="searchInput"
+      placeholder="Otsi autori, pealkirja, ISBN-koodi või märksõna järgi..."
+      onkeydown="if(event.key==='Enter') doSearch()"
+    >
+    <button id="searchBtn" onclick="doSearch()">Otsi</button>
+  </div>
+
+  <div id="toolbar" class="toolbar" style="display: none;">
+    <div class="toolbar-row" id="storeFilters"></div>
+    <div class="toolbar-row" style="border-top: 1px solid var(--border); padding-top: 10px;">
+      <div class="filter-group">
+        <label class="toggle-multi">
+          <input type="checkbox" id="multiStoreOnly" onchange="renderResults()">
+          Ainult mitmes poes
+        </label>
+      </div>
+      <div class="filter-group">
+        <span class="filter-label">Aasta:</span>
+        <input type="number" id="yearFrom" class="year-input" placeholder="Alates" oninput="renderResults()">
+        <span>–</span>
+        <input type="number" id="yearTo" class="year-input" placeholder="Kuni" oninput="renderResults()">
+      </div>
+      <div class="filter-group">
+        <select id="sortOrder" class="sort-select" onchange="renderResults()">
+          <option value="default">Järjestus: Autor ja pealkiri (A–Ü)</option>
+          <option value="price_asc">Hind: soodsaim eespool</option>
+          <option value="price_desc">Hind: kallim eespool</option>
+        </select>
+      </div>
+    </div>
+  </div>
+
+  <div id="status" class="status">Sisesta otsingusõna, et alustada päringut.</div>
+
+  <div id="results"></div>
+
+  <div id="scrollTopWrap" class="scroll-top-wrap" style="display: none;">
+    <button class="scroll-top-btn" onclick="window.scrollTo({ top: 0, behavior: 'smooth' })">
+      &uarr; Üles
+    </button>
+  </div>
+</div>
+
+<script>
+  let allBooks = [];
+  let lastQuery = '';
+  let activeStore = 'ALL';
+
+  const STORES = [
+    'Raamatukoi.ee',
+    'Vanaraamat.ee',
+    'Antikvariaat.eu',
+    'Vaimuvara.ee',
+    'Raamaturinglus.ee',
+    'KasutatudRaamat.ee',
+    'Raamaturead.ee',
+    'Rahvaraamat.ee'
+  ];
+
+  function getStoreBadgeClass(storeName) {
+    if (storeName.includes('Raamatukoi')) return 'store-raamatukoi';
+    if (storeName.includes('Vanaraamat')) return 'store-vanaraamat';
+    if (storeName.includes('Antikvariaat')) return 'store-antikvariaat';
+    if (storeName.includes('Vaimuvara')) return 'store-vaimuvara';
+    if (storeName.includes('Raamaturinglus')) return 'store-raamaturinglus';
+    if (storeName.includes('KasutatudRaamat')) return 'store-kasutatudraamat';
+    if (storeName.includes('Raamaturead')) return 'store-raamaturead';
+    if (storeName.includes('Rahvaraamat')) return 'store-rahvaraamat';
+    return 'store-default';
+  }
+
+  function escapeHtml(text) {
+    const div = document.createElement('div');
+    div.textContent = text || '';
+    return div.innerHTML;
+  }
+
+  function formatPrice(val) {
+    const num = typeof val === "number" ? val : Number(val);
+    return Number.isFinite(num) && num > 0 ? `${num.toFixed(2)} €` : "Hind täpsustamisel";
+  }
+
+  function safeUrl(url, fallback = '#') {
+      if (!url || typeof url !== 'string') return fallback;
+      const trimmed = url.trim();
+      return /^https?:\/\//i.test(trimmed) ? trimmed : fallback;
+    }
+
+  async function doSearch() {
+    const inputEl = document.getElementById('searchInput');
+    const btnEl = document.getElementById('searchBtn');
+    const statusEl = document.getElementById('status');
+    const resultsEl = document.getElementById('results');
+    const toolbarEl = document.getElementById('toolbar');
+    const scrollTopEl = document.getElementById('scrollTopWrap');
+
+    const query = inputEl.value.trim();
+    if (!query) return;
+
+    lastQuery = query;
+    activeStore = 'ALL';
+    document.getElementById('multiStoreOnly').checked = false;
+    document.getElementById('sortOrder').value = 'default';
+    document.getElementById('yearFrom').value = '';
+    document.getElementById('yearTo').value = '';
+
+    btnEl.disabled = true;
+    toolbarEl.style.display = 'none';
+    scrollTopEl.style.display = 'none';
+    resultsEl.innerHTML = '';
+    statusEl.innerHTML = 'Otsin raamatuid kaheksast poest...';
+
+    try {
+      const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
+      const data = await response.json();
+
+      allBooks = data.results || [];
+
+      if (data.error && allBooks.length === 0) {
+        statusEl.innerHTML = escapeHtml(data.error);
+        return;
+      }
+
+      if (allBooks.length === 0) {
+        statusEl.innerHTML = 'Ühtegi müügil olevat raamatut ei leitud.';
+        return;
+      }
+
+      buildFilterButtons();
+      toolbarEl.style.display = 'flex';
+      renderResults();
+
+      if (data.partial && Array.isArray(data.errors) && data.errors.length > 0) {
+        statusEl.innerHTML += `<div style="margin-top:6px;font-size:13px;color:#b45309;">Osaline tulemus — mõned poed ei vastanud õigel ajal (${data.errors.length}).</div>`;
+      }
+    } catch (err) {
+      console.error(err);
+      statusEl.innerHTML = 'Viga päringu tegemisel. Kontrolli, kas server töötab.';
+    } finally {
+      btnEl.disabled = false;
+    }
+  }
+
+  function buildFilterButtons() {
+    const container = document.getElementById('storeFilters');
+    const counts = { ALL: 0 };
+    STORES.forEach(s => (counts[s] = 0));
+
+    allBooks.forEach(book => {
+      const bookStores = new Set((book.offers || []).map(o => o.store));
+      counts.ALL += 1;
+      bookStores.forEach(s => {
+        counts[s] = (counts[s] || 0) + 1;
+      });
+    });
+
+    let html = '<div class="filter-group"><span class="filter-label">Pood:</span>';
+    html += `<button class="filter-btn ${activeStore === 'ALL' ? 'active' : ''}" onclick="setStoreFilter('ALL')">Kõik (${counts.ALL})</button>`;
+
+    STORES.forEach(store => {
+      const c = counts[store] || 0;
+      html += `<button class="filter-btn ${activeStore === store ? 'active' : ''}" onclick="setStoreFilter('${store}')">${store} (${c})</button>`;
+    });
+    html += '</div>';
+
+    container.innerHTML = html;
+  }
+
+  function setStoreFilter(store) {
+    activeStore = store;
+    buildFilterButtons();
+    renderResults();
+  }
+
+  function isAuthorMatch(authorName, query) {
+    const terms = query
+      .toLowerCase()
+      .replace(/[^\w\sõäöüšž]/g, ' ')
+      .split(/\s+/)
+      .filter(Boolean);
+    if (terms.length === 0) return false;
+    const authorLower = authorName.toLowerCase();
+    return terms.some(t => authorLower.includes(t));
+  }
+
+  function renderResults() {
+    const statusEl = document.getElementById('status');
+    const resultsEl = document.getElementById('results');
+    const scrollTopEl = document.getElementById('scrollTopWrap');
+    const onlyMulti = document.getElementById('multiStoreOnly').checked;
+    const sortMode = document.getElementById('sortOrder').value;
+    const yearFrom = parseInt(document.getElementById('yearFrom').value, 10);
+    const yearTo = parseInt(document.getElementById('yearTo').value, 10);
+
+    const filtered = allBooks
+      .map(book => {
+        if (onlyMulti) {
+          const distinctStores = new Set((book.offers || []).map(o => o.store));
+          if (distinctStores.size <= 1) return null;
+        }
+
+        const baseEditions = Array.isArray(book.editions) && book.editions.length > 0
+          ? book.editions
+          : [{ year: book.year || null, image_url: book.image_url || '', offers: book.offers || [] }];
+
+        const filteredEditions = baseEditions
+          .filter(ed => {
+            if (!isNaN(yearFrom) && (!ed.year || ed.year < yearFrom)) return false;
+            if (!isNaN(yearTo) && (!ed.year || ed.year > yearTo)) return false;
+            return true;
+          })
+          .map(ed => {
+            const visibleOffers =
+              activeStore === 'ALL'
+                ? (ed.offers || [])
+                : (ed.offers || []).filter(o => o.store === activeStore);
+            return { ...ed, visibleOffers };
+          })
+          .filter(ed => ed.visibleOffers.length > 0);
+
+        if (filteredEditions.length === 0) return null;
+
+        const allVisibleOffers = filteredEditions.flatMap(ed => ed.visibleOffers);
+        const validOfferPrices = allVisibleOffers
+          .map(o => (typeof o.price === "number" ? o.price : Number(o.price)))
+          .filter(n => Number.isFinite(n) && n > 0);
+
+        const minOfferPrice = validOfferPrices.length ? Math.min(...validOfferPrices) : null;
+        const maxOfferPrice = validOfferPrices.length ? Math.max(...validOfferPrices) : null;
+
+        return {
+          ...book,
+          filteredEditions,
+          allVisibleOffers,
+          minOfferPrice,
+          maxOfferPrice
+        };
+      })
+      .filter(Boolean);
+
+    if (sortMode === 'price_asc') {
+      filtered.sort((a, b) => {
+        const aVal = typeof a.minOfferPrice === "number" ? a.minOfferPrice : Number.POSITIVE_INFINITY;
+        const bVal = typeof b.minOfferPrice === "number" ? b.minOfferPrice : Number.POSITIVE_INFINITY;
+        return aVal - bVal;
+      });
+    } else if (sortMode === 'price_desc') {
+      filtered.sort((a, b) => {
+        const aVal = typeof a.maxOfferPrice === "number" ? a.maxOfferPrice : Number.NEGATIVE_INFINITY;
+        const bVal = typeof b.maxOfferPrice === "number" ? b.maxOfferPrice : Number.NEGATIVE_INFINITY;
+        return bVal - aVal;
+      });
+    }
+
+    if (filtered.length === 0) {
+      statusEl.innerHTML = 'Valitud filtritega vasteid ei leitud.';
+      resultsEl.innerHTML = '';
+      scrollTopEl.style.display = 'none';
+      return;
+    }
+
+    const totalOffers = filtered.reduce((sum, b) => sum + b.allVisibleOffers.length, 0);
+    statusEl.innerHTML = `Kuvatakse <strong>${filtered.length}</strong> raamatut (kokku <strong>${totalOffers}</strong> pakkumist)`;
+
+    resultsEl.innerHTML = '';
+
+    const hasAuthorMatches = filtered.some(b => isAuthorMatch(b.author, lastQuery));
+    const hasOtherMatches = filtered.some(b => !isAuthorMatch(b.author, lastQuery));
+    const showSections = sortMode === 'default' && hasAuthorMatches && hasOtherMatches;
+    let otherSectionRendered = false;
+
+    if (showSections) {
+      const header = document.createElement('div');
+      header.className = 'section-divider';
+      header.textContent = 'Autori teosed';
+      resultsEl.appendChild(header);
+    }
+
+    filtered.forEach(book => {
+      if (showSections && !otherSectionRendered && !isAuthorMatch(book.author, lastQuery)) {
+        const divider = document.createElement('div');
+        divider.className = 'section-divider';
+        divider.textContent = 'Muud vasted (pealkirjas, sarjas või märksõnades)';
+        resultsEl.appendChild(divider);
+        otherSectionRendered = true;
+      }
+
+      const card = document.createElement('div');
+      card.className = 'book-card';
+
+      const uniqueStoresCount = new Set((book.offers || []).map(o => o.store)).size;
+      const multiBadgeHtml =
+        uniqueStoresCount > 1
+          ? `<span class="multi-badge">${uniqueStoresCount} poes</span>`
+          : '';
+
+      let editionsHtml = '';
+      book.filteredEditions.forEach(ed => {
+        const edHeading = ed.year
+          ? `Trükk: ${escapeHtml(ed.year)}`
+          : 'Ilmumisaasta teadmata';
+
+        const coverHtml = ed.image_url
+          ? `<img class="book-cover" src="${escapeHtml(safeUrl(ed.image_url, ''))}" alt="Kaanepilt" onerror="this.parentElement.innerHTML='Kaanepilt puudub'">`
+          : 'Kaanepilt puudub';
+
+        const validEditionPrices = ed.visibleOffers
+          .map(o => (typeof o.price === "number" ? o.price : Number(o.price)))
+          .filter(n => Number.isFinite(n) && n > 0);
+        const lowestPrice = validEditionPrices.length ? Math.min(...validEditionPrices) : null;
+        const showBestBadge = validEditionPrices.length > 1;
+
+        let offersHtml = '';
+        ed.visibleOffers.forEach(offer => {
+          const numPrice = typeof offer.price === "number" ? offer.price : Number(offer.price);
+          const hasValidPrice = Number.isFinite(numPrice) && numPrice > 0;
+          const isBest = showBestBadge && hasValidPrice && numPrice === lowestPrice;
+          const badgeClass = getStoreBadgeClass(offer.store);
+          const conditionText = offer.condition || "Määramata";
+          const availabilityText = offer.availability || "Täpsustamisel";
+
+          offersHtml += `
+            <div class="offer-item ${isBest ? 'best-offer' : ''}">
+              <div class="offer-main">
+                <div class="offer-top-row">
+                  <span class="store-badge ${badgeClass}">${escapeHtml(offer.store || "")}</span>
+                  <span class="price-tag">${formatPrice(offer.price)}</span>
+                  ${isBest ? '<span class="best-label">Soodsaim</span>' : ''}
+                </div>
+                <div class="offer-details">
+                  Seisukord: ${escapeHtml(conditionText)} • Saadavus: ${escapeHtml(availabilityText)}
+                </div>
+              </div>
+              <a href="${escapeHtml(safeUrl(offer.link, '#'))}" target="_blank" rel="noopener noreferrer" class="buy-btn">
+                Vaata poes &rarr;
+              </a>
+            </div>
+          `;
+        });
+
+        editionsHtml += `
+          <div class="edition-box">
+            <div class="edition-header">${edHeading}</div>
+            <div class="edition-body">
+              <div class="cover-wrapper">${coverHtml}</div>
+              <div class="offers-list">
+                ${offersHtml}
+              </div>
+            </div>
+          </div>
+        `;
+      });
+
+      card.innerHTML = `
+        <div class="book-header">
+          <h2 class="book-title">${escapeHtml(book.title)}</h2>
+          ${multiBadgeHtml}
+        </div>
+        <div class="book-author">${escapeHtml(book.author)}</div>
+        <div class="editions-list">
+          ${editionsHtml}
+        </div>
+      `;
+
+      resultsEl.appendChild(card);
+    });
+
+    scrollTopEl.style.display = 'block';
+  }
+</script>
+
+</body>
+</html>
