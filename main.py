@@ -15,7 +15,7 @@ SEARCH_CACHE_TTL_SECONDS = 900  # 15 minutit
 SEARCH_CACHE_MAX_ENTRIES = 256
 STORE_TASK_TIMEOUT_SECONDS = float(os.getenv("STORE_TASK_TIMEOUT_SECONDS", "35.0"))
 SEARCH_TIMEOUT_SECONDS = float(os.getenv("SEARCH_TIMEOUT_SECONDS", "55.0"))
-MULTI_STORE_CONCURRENCY = int(os.getenv("MULTI_STORE_CONCURRENCY", "3"))
+MULTI_STORE_CONCURRENCY = int(os.getenv("MULTI_STORE_CONCURRENCY", "4"))
 
 HEADERS = {
     "User-Agent": (
@@ -99,33 +99,33 @@ async def run_stores_with_guard(stores, fetch_one_store, cache_get_stale=None):
     errors = []
     results = []
 
-async def _guarded(store_key: str):
-    async with sem:
-        try:
-            store_items = await asyncio.wait_for(
-                fetch_one_store(store_key),
-                timeout=STORE_TASK_TIMEOUT_SECONDS,
-            )
-            results.extend(store_items)
-        except asyncio.TimeoutError:
-            msg = f"{store_key}: ajapiirang ({STORE_TASK_TIMEOUT_SECONDS:.1f}s)"
-            stale = cache_get_stale(store_key) if cache_get_stale else None
-            if stale:
-                results.extend(stale)
-                msg += " (kasutatud vahemälu)"
-            errors.append(msg)
-        except Exception as exc:
-            errors.append(f"{store_key}: {type(exc).__name__}: {exc}")
+    async def _guarded(store_key: str):
+        async with sem:
+            try:
+                store_items = await asyncio.wait_for(
+                    fetch_one_store(store_key),
+                    timeout=STORE_TASK_TIMEOUT_SECONDS,
+                )
+                results.extend(store_items)
+            except asyncio.TimeoutError:
+                msg = f"{store_key}: ajapiirang ({STORE_TASK_TIMEOUT_SECONDS:.1f}s)"
+                stale = cache_get_stale(store_key) if cache_get_stale else None
+                if stale:
+                    results.extend(stale)
+                    msg += " (kasutatud vahemälu)"
+                errors.append(msg)
+            except Exception as exc:
+                errors.append(f"{store_key}: {type(exc).__name__}: {exc}")
 
-try:
-    await asyncio.wait_for(
-        asyncio.gather(*(_guarded(s) for s in stores)),
-        timeout=SEARCH_TIMEOUT_SECONDS,
-    )
-except asyncio.TimeoutError:
-    errors.append(f"Koondotsing: ajapiirang ({SEARCH_TIMEOUT_SECONDS:.1f}s)")
+    try:
+        await asyncio.wait_for(
+            asyncio.gather(*(_guarded(s) for s in stores)),
+            timeout=SEARCH_TIMEOUT_SECONDS,
+        )
+    except asyncio.TimeoutError:
+        errors.append(f"Koondotsing: ajapiirang ({SEARCH_TIMEOUT_SECONDS:.1f}s)")
 
-return results, errors
+    return results, errors
 
 
 def estonian_sort_key(text: str) -> tuple:
