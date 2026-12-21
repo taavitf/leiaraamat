@@ -1176,10 +1176,6 @@ async def _fetch_vaimuvara_details(
 
 async def scrape_vaimuvara(client: httpx.AsyncClient, query: str) -> List[dict]:
     """Parsib Vaimuvara.ee WooCommerce otsingu tulemused (sh lehed) ja täiendab andmeid tootelehtedelt."""
-    sem = asyncio.Semaphore(4)
-    fetched_details = await asyncio.gather(
-        *[_fetch_vaimuvara_details(client, c["link"], sem) for c in candidates]
-    )
 
     results = []
     base_url = "https://vaimuvara.ee/"
@@ -1273,8 +1269,12 @@ async def scrape_vaimuvara(client: httpx.AsyncClient, query: str) -> List[dict]:
                     if full_p_url != str(resp.url) and full_p_url not in visited_pages and full_p_url not in page_queue:
                         page_queue.append(full_p_url)
 
+        if not candidates:
+            return []
+
+        sem = asyncio.Semaphore(4)
         fetched_details = await asyncio.gather(
-            *[_fetch_vaimuvara_details(client, c["link"]) for c in candidates]
+            *[_fetch_vaimuvara_details(client, c["link"], sem) for c in candidates]
         )
 
         for item, det in zip(candidates, fetched_details):
