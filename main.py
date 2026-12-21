@@ -975,12 +975,10 @@ def _split_vaimuvara_heading(raw_heading: str) -> tuple[str, str, Optional[int]]
 
 
 async def _fetch_vaimuvara_details(
-    client: httpx.AsyncClient, url: str
+    client: httpx.AsyncClient,
+    url: str,
+    semaphore: Optional[asyncio.Semaphore] = None,
 ) -> dict:
-    """
-    Pärib Vaimuvara.ee tootelehelt toote hinna, ilmumisaasta ('Väljaandmisaasta: YYYY'),
-    autori või autorid ('Autor:' / 'Autorid:'), seisukorra ning kirjelduse.
-    """
     details: dict = {
         "price": None,
         "year": None,
@@ -988,176 +986,201 @@ async def _fetch_vaimuvara_details(
         "condition": None,
         "description": "",
     }
-    try:
-        resp = await client.get(url, headers=HEADERS, timeout=10.0)
-        if resp.status_code != 200:
-            return details
-        soup = BeautifulSoup(resp.text, "html.parser")
+    sem = semaphore or asyncio.Semaphore(4)
+    async with sem:
+        max_attempts = 3
+        for attempt in range(1, max_attempts + 1):
+            try:
+                if attempt > 1:
+                    await asyncio.sleep(0.25 * attempt)
+                resp = await client.get(
+                    url,
+                    headers={**HEADERS, "Connection": "close"},
+                    timeout=10.0,
+                )
+                if resp.status_code != 200:
+                    return details
 
-        for unrelated in soup.select(
-            "section.related, section.upsells, .cross-sells, .ct-related-posts, "
-            "footer, .site-footer"
-        ):
-            unrelated.decompose()
+                soup = BeautifulSoup(resp.text, "html.parser")
 
-        scope = (
-            soup.select_one("main, .site-main, #main, .entry-summary, div.summary")
-            or soup
-        )
+                for unrelated in soup.select(
+                    "section.related, section.upsells, .cross-sells, .ct-related-posts, "
+                    "footer, .site-footer"
+                ):
+                    unrelated.decompose()
 
-        # 0. Autor või autorid <li>Autor: ...</li> / <li>Autorid: ...</li> elemendist
-        for li_el in scope.select("li"):
-            li_txt = re.sub(r"\s+", " ", li_el.get_text(" ", strip=True)).strip()
-            m_auth_li = re.match(r"^autor(?:id)?\s*:\s*(.+)$", li_txt, flags=re.I)
-            if m_auth_li:
-                auth_val = re.sub(r"\s+", " ", m_auth_li.group(1)).strip(" ;|")
-                if auth_val and len(auth_val) < 250:
-                    details["author"] = auth_val
-                    break
+                scope = (
+                    soup.select_one("main, .site-main, #main, .entry-summary, div.summary")
+                    or soup
+                )
 
-        # 1. Variatsioonide ripploend (#variatsioonid / select[name='attribute_variatsioonid'])
-        var_conditions: List[str] = []
-        seen_vars = set()
-        for opt in scope.select(
-            "select#variatsioonid option, select[name='attribute_variatsioonid'] option"
-        ):
-            opt_val = re.sub(r"\s+", " ", (opt.get("value") or "")).strip()
-            opt_txt = re.sub(r"\s+", " ", opt.get_text(" ", strip=True)).strip()
-            chosen = opt_txt or opt_val
-            if not chosen or not opt_val or chosen.lower() in {"vali", "vali valik"}:
-                continue
-            key = chosen.lower()
-            if key not in seen_vars:
-                seen_vars.add(key)
-                var_conditions.append(chosen)
+                # 0. Autor või autorid <li>Autor: ...</li> / <li>Autorid: ...</li> elemendist
+                for li_el in scope.select("li"):
+                    li_txt = re.sub(r"\s+", " ", li_el.get_text(" ", strip=True)).strip()
+                    m_auth_li = re.match(r"^autor(?:id)?\s*:\s*(.+)$", li_txt, flags=re.I)
+                    if m_auth_li:
+                        auth_val = re.sub(r"\s+", " ", m_auth_li.group(1)).strip(" ;|")
+                        if auth_val and len(auth_val) < 250:
+                            details["author"] = auth_val
+                            break
 
-        if var_conditions:
-            details["condition"] = ", ".join(var_conditions)
+                # 1. Variatsioonide ripploend (#variatsioonid / select[name='attribute_variatsioonid'])
+                var_conditions: List[str] = []
+                seen_vars = set()
+                for opt in scope.select(
+                    "select#variatsioonid option, select[name='attribute_variatsioonid'] option"
+                ):
+                    opt_val = re.sub(r"\s+", " ", (opt.get("value") or "")).strip()
+                    opt_txt = re.sub(r"\s+", " ", opt.get_text(" ", strip=True)).strip()
+                    chosen = opt_txt or opt_val
+                    if not chosen or not opt_val or chosen.lower() in {"vali", "vali valik"}:
+                        continue
+                    key = chosen.lower()
+                    if key not in seen_vars:
+                        seen_vars.add(key)
+                        var_conditions.append(chosen)
 
-        # 2. Ühe raamatu seisukord <li>Seisukord: ...</li>
-        if details["condition"] is None:
-            for li_el in scope.select("li"):
-                li_txt = re.sub(r"\s+", " ", li_el.get_text(" ", strip=True)).strip()
-                m_cond = re.match(r"^seisukord\s*:\s*(.+)$", li_txt, flags=re.I)
-                if m_cond:
-                    c_val = m_cond.group(1).strip()
-                    if c_val:
-                        details["condition"] = c_val
+                if var_conditions:
+                    details["condition"] = ", ".join(var_conditions)
+
+                # 2. Ühe raamatu seisukord <li>Seisukord: ...</li>
+                if details["condition"] is None:
+                    for li_el in scope.select("li"):
+                        li_txt = re.sub(r"\s+", " ", li_el.get_text(" ", strip=True)).strip()
+                        m_cond = re.match(r"^seisukord\s*:\s*(.+)$", li_txt, flags=re.I)
+                        if m_cond:
+                            c_val = m_cond.group(1).strip()
+                            if c_val:
+                                details["condition"] = c_val
+                                break
+
+                desc_parts: List[str] = []
+                for desc_sel in [
+                    ".woocommerce-product-details__short-description",
+                    ".woocommerce-Tabs-panel--description",
+                    "#tab-description",
+                    ".entry-content",
+                ]:
+                    for desc_el in scope.select(desc_sel):
+                        txt = re.sub(r"\s+", " ", desc_el.get_text(" ", strip=True)).strip()
+                        if txt and txt not in desc_parts:
+                            desc_parts.append(txt)
+
+                sale_prices: List[float] = []
+                for el in scope.select(".price ins .woocommerce-Price-amount, .price ins"):
+                    sale_prices.extend(extract_all_prices(el.get_text(" ", strip=True)))
+                if sale_prices:
+                    details["price"] = min(sale_prices)
+                else:
+                    found_prices: List[float] = []
+                    for el in scope.select(".price .woocommerce-Price-amount, .price"):
+                        found_prices.extend(extract_all_prices(el.get_text(" ", strip=True)))
+                    if not found_prices:
+                        found_prices.extend(extract_all_prices(scope.get_text(" ", strip=True)))
+                    if found_prices:
+                        details["price"] = min(found_prices)
+
+                raw_text = re.sub(r"\s+", " ", scope.get_text(" ", strip=True)).strip()
+                lines = [
+                    re.sub(r"\s+", " ", ln).strip()
+                    for ln in scope.get_text("\n", strip=True).split("\n")
+                    if ln.strip()
+                ]
+
+                for idx, line in enumerate(lines):
+                    if "sulle võib meeldida ka" in line.lower() or "vaimuvara oü" in line.lower():
                         break
 
-        desc_parts: List[str] = []
-        for desc_sel in [
-            ".woocommerce-product-details__short-description",
-            ".woocommerce-Tabs-panel--description",
-            "#tab-description",
-            ".entry-content",
-        ]:
-            for desc_el in scope.select(desc_sel):
-                txt = re.sub(r"\s+", " ", desc_el.get_text(" ", strip=True)).strip()
-                if txt and txt not in desc_parts:
-                    desc_parts.append(txt)
+                    low = line.lower()
+                    clean_key = low.rstrip(":").strip()
 
-        sale_prices: List[float] = []
-        for el in scope.select(".price ins .woocommerce-Price-amount, .price ins"):
-            sale_prices.extend(extract_all_prices(el.get_text(" ", strip=True)))
-        if sale_prices:
-            details["price"] = min(sale_prices)
-        else:
-            found_prices: List[float] = []
-            for el in scope.select(".price .woocommerce-Price-amount, .price"):
-                found_prices.extend(extract_all_prices(el.get_text(" ", strip=True)))
-            if not found_prices:
-                found_prices.extend(extract_all_prices(scope.get_text(" ", strip=True)))
-            if found_prices:
-                details["price"] = min(found_prices)
+                    if details["condition"] is None and low.startswith("seisukord:"):
+                        c_val = line.split(":", 1)[1].strip()
+                        if not c_val and idx + 1 < len(lines):
+                            c_val = lines[idx + 1]
+                        if c_val:
+                            details["condition"] = c_val
 
-        raw_text = re.sub(r"\s+", " ", scope.get_text(" ", strip=True)).strip()
-        lines = [
-            re.sub(r"\s+", " ", ln).strip()
-            for ln in scope.get_text("\n", strip=True).split("\n")
-            if ln.strip()
-        ]
+                    if details["year"] is None and (
+                        "väljaandmisaasta" in low or "ilmumisaasta" in low
+                    ):
+                        yr = extract_year(line)
+                        if yr is None and idx + 1 < len(lines):
+                            yr = extract_year(lines[idx + 1])
+                        if yr is not None:
+                            details["year"] = yr
 
-        for idx, line in enumerate(lines):
-            if "sulle võib meeldida ka" in line.lower() or "vaimuvara oü" in line.lower():
-                break
+                    if details["author"] is None and clean_key in ("autor", "autorid"):
+                        val = line.split(":", 1)[1].strip() if ":" in line else ""
+                        if not val and idx + 1 < len(lines):
+                            val = lines[idx + 1]
+                        if val and len(val) < 180:
+                            details["author"] = val
 
-            low = line.lower()
-            clean_key = low.rstrip(":").strip()
+                # 3. Lisakontroll: kui seisukorda pole senini leitud, võta <li>...</li> sisu,
+                # kus esinevad järjest sõnad "korras raamat" või "uueväärne raamat".
+                if details["condition"] is None:
+                    for li_el in scope.select("li"):
+                        li_txt = re.sub(r"\s+", " ", li_el.get_text(" ", strip=True)).strip()
+                        if li_txt and re.search(
+                            r"\b(?:korras\s+raamat|uueväärne\s+raamat)\b",
+                            li_txt,
+                            flags=re.I,
+                        ):
+                            details["condition"] = li_txt
+                            break
 
-            if details["condition"] is None and low.startswith("seisukord:"):
-                c_val = line.split(":", 1)[1].strip()
-                if not c_val and idx + 1 < len(lines):
-                    c_val = lines[idx + 1]
-                if c_val:
-                    details["condition"] = c_val
+                if details["author"] is None:
+                    m_auth = re.search(
+                        r"\bautor(?:id)?\s*:\s*(.+?)(?=\s+(?:linn|väljaandmisaasta|ilmumisaasta|lehekülgede arv|lehtede arv|tõlkinud|inglise keelest tõlkinud|illustraator|kirjastus|isbn|sulle võib meeldida ka)\s*:|\s+Sulle võib meeldida ka|$)",
+                        raw_text,
+                        flags=re.IGNORECASE,
+                    )
+                    if m_auth:
+                        auth_val = re.sub(r"\s+", " ", m_auth.group(1)).strip(" ;|")
+                        if auth_val and len(auth_val) < 180:
+                            details["author"] = auth_val
 
-            if details["year"] is None and (
-                "väljaandmisaasta" in low or "ilmumisaasta" in low
-            ):
-                yr = extract_year(line)
-                if yr is None and idx + 1 < len(lines):
-                    yr = extract_year(lines[idx + 1])
-                if yr is not None:
-                    details["year"] = yr
+                if details["year"] is None:
+                    m_yr = re.search(
+                        r"\b(?:väljaandmisaasta|ilmumisaasta|aasta)\b\s*:?\s*\b(1[5-9]\d{2}|20\d{2})\b",
+                        raw_text,
+                        flags=re.IGNORECASE,
+                    )
+                    if m_yr:
+                        details["year"] = int(m_yr.group(1))
 
-            if details["author"] is None and clean_key in ("autor", "autorid"):
-                val = line.split(":", 1)[1].strip() if ":" in line else ""
-                if not val and idx + 1 < len(lines):
-                    val = lines[idx + 1]
-                if val and len(val) < 180:
-                    details["author"] = val
+                if details["year"] is None:
+                    m_slug = re.search(r"_(1[5-9]\d{2}|20\d{2})/?$", url)
+                    if m_slug:
+                        details["year"] = int(m_slug.group(1))
 
-        # 3. Lisakontroll: kui seisukorda pole senini leitud, võta <li>...</li> sisu,
-        # kus esinevad järjest sõnad "korras raamat" või "uueväärne raamat".
-        if details["condition"] is None:
-            for li_el in scope.select("li"):
-                li_txt = re.sub(r"\s+", " ", li_el.get_text(" ", strip=True)).strip()
-                if li_txt and re.search(
-                    r"\b(?:korras\s+raamat|uueväärne\s+raamat)\b",
-                    li_txt,
-                    flags=re.I,
-                ):
-                    details["condition"] = li_txt
-                    break
+                if desc_parts:
+                    details["description"] = " ".join(desc_parts)[:3000]
+                else:
+                    details["description"] = raw_text[:3000]
 
-        if details["author"] is None:
-            m_auth = re.search(
-                r"\bautor(?:id)?\s*:\s*(.+?)(?=\s+(?:linn|väljaandmisaasta|ilmumisaasta|lehekülgede arv|lehtede arv|tõlkinud|inglise keelest tõlkinud|illustraator|kirjastus|isbn|sulle võib meeldida ka)\s*:|\s+Sulle võib meeldida ka|$)",
-                raw_text,
-                flags=re.IGNORECASE,
-            )
-            if m_auth:
-                auth_val = re.sub(r"\s+", " ", m_auth.group(1)).strip(" ;|")
-                if auth_val and len(auth_val) < 180:
-                    details["author"] = auth_val
+                return details
 
-        if details["year"] is None:
-            m_yr = re.search(
-                r"\b(?:väljaandmisaasta|ilmumisaasta|aasta)\b\s*:?\s*\b(1[5-9]\d{2}|20\d{2})\b",
-                raw_text,
-                flags=re.IGNORECASE,
-            )
-            if m_yr:
-                details["year"] = int(m_yr.group(1))
+            except (httpx.RemoteProtocolError, httpx.ReadError, httpx.ConnectError) as e:
+                if attempt == max_attempts:
+                    print(f"Viga Vaimuvara.ee detailide parsimisel ({url}): {repr(e)}")
+                    return details
 
-        if details["year"] is None:
-            m_slug = re.search(r"_(1[5-9]\d{2}|20\d{2})/?$", url)
-            if m_slug:
-                details["year"] = int(m_slug.group(1))
+            except Exception as e:
+                print(f"Viga Vaimuvara.ee detailide parsimisel ({url}): {repr(e)}")
+                return details
 
-        if desc_parts:
-            details["description"] = " ".join(desc_parts)[:3000]
-        else:
-            details["description"] = raw_text[:3000]
-
-    except Exception as e:
-        print(f"Viga Vaimuvara.ee detailide parsimisel ({url}): {repr(e)}")
     return details
 
 
 async def scrape_vaimuvara(client: httpx.AsyncClient, query: str) -> List[dict]:
     """Parsib Vaimuvara.ee WooCommerce otsingu tulemused (sh lehed) ja täiendab andmeid tootelehtedelt."""
+    sem = asyncio.Semaphore(4)
+    fetched_details = await asyncio.gather(
+        *[_fetch_vaimuvara_details(client, c["link"], sem) for c in candidates]
+    )
+
     results = []
     base_url = "https://vaimuvara.ee/"
     q_clean = query.strip()
@@ -2880,55 +2903,70 @@ async def _fetch_rahvaraamat_condition(
     url: str,
     semaphore: asyncio.Semaphore,
 ) -> str:
-    """Pärib Rahva Raamatu tootelehelt 'Vorm' välja ja tagastab normeeritud seisukorra."""
     default_condition = "Uus"
     if not url or not url.startswith("http"):
         return default_condition
 
     async with semaphore:
-        try:
-            resp = await client.get(
-                url,
-                headers={**HEADERS, "Referer": "https://rahvaraamat.ee/"},
-                timeout=10.0,
-            )
-            if resp.status_code != 200:
+        max_attempts = 3
+        for attempt in range(1, max_attempts + 1):
+            try:
+                if attempt > 1:
+                    await asyncio.sleep(0.25 * attempt)
+                resp = await client.get(
+                    url,
+                    headers={
+                        **HEADERS,
+                        "Connection": "close",
+                        "Referer": "https://rahvaraamat.ee/",
+                    },
+                    timeout=10.0,
+                )
+                if resp.status_code != 200:
+                    return default_condition
+
+                soup = BeautifulSoup(resp.text, "html.parser")
+                vorm_value = ""
+
+                for li in soup.select("li"):
+                    spans = li.find_all("span", recursive=False)
+                    if len(spans) >= 2:
+                        label_txt = re.sub(r"\s+", " ", spans[0].get_text(" ", strip=True)).strip().lower()
+                        if label_txt == "vorm":
+                            vorm_value = re.sub(r"\s+", " ", spans[1].get_text(" ", strip=True)).strip()
+                            break
+
+                if not vorm_value:
+                    for label_span in soup.find_all("span"):
+                        lbl = re.sub(r"\s+", " ", label_span.get_text(" ", strip=True)).strip().lower()
+                        if lbl == "vorm" and label_span.find_next_sibling("span"):
+                            vorm_value = re.sub(
+                                r"\s+",
+                                " ",
+                                label_span.find_next_sibling("span").get_text(" ", strip=True),
+                            ).strip()
+                            break
+
+                low_vorm = vorm_value.lower()
+                if low_vorm == "kasutatud raamat":
+                    return "Kasutatud raamat"
+                if low_vorm == "e-raamat":
+                    return "E-raamat"
+                if low_vorm == "karp":
+                    return "Uus (karp)"
+
                 return default_condition
 
-            soup = BeautifulSoup(resp.text, "html.parser")
-            vorm_value = ""
+            except (httpx.RemoteProtocolError, httpx.ReadError, httpx.ConnectError) as e:
+                if attempt == max_attempts:
+                    print(f"Viga Rahva Raamatu seisukorra parsimisel ({url}): {repr(e)}")
+                    return default_condition
 
-            for li in soup.select("li"):
-                spans = li.find_all("span", recursive=False)
-                if len(spans) >= 2:
-                    label_txt = re.sub(r"\s+", " ", spans[0].get_text(" ", strip=True)).strip().lower()
-                    if label_txt == "vorm":
-                        vorm_value = re.sub(r"\s+", " ", spans[1].get_text(" ", strip=True)).strip()
-                        break
+            except Exception as e:
+                print(f"Viga Rahva Raamatu seisukorra parsimisel ({url}): {repr(e)}")
+                return default_condition
 
-            if not vorm_value:
-                for label_span in soup.find_all("span"):
-                    lbl = re.sub(r"\s+", " ", label_span.get_text(" ", strip=True)).strip().lower()
-                    if lbl == "vorm" and label_span.find_next_sibling("span"):
-                        vorm_value = re.sub(
-                            r"\s+",
-                            " ",
-                            label_span.find_next_sibling("span").get_text(" ", strip=True),
-                        ).strip()
-                        break
-
-            low_vorm = vorm_value.lower()
-            if low_vorm == "kasutatud raamat":
-                return "Kasutatud raamat"
-            if low_vorm == "e-raamat":
-                return "E-raamat"
-            if low_vorm == "karp":
-                return "Uus (karp)"
-            return default_condition
-
-        except Exception as e:
-            print(f"Viga Rahva Raamatu seisukorra parsimisel ({url}): {repr(e)}")
-            return default_condition
+    return default_condition
 
 
 async def scrape_rahvaraamat(client: httpx.AsyncClient, query: str) -> List[dict]:
@@ -3064,7 +3102,7 @@ async def scrape_rahvaraamat(client: httpx.AsyncClient, query: str) -> List[dict
                 break
 
         if results:
-            sem = asyncio.Semaphore(8)
+            sem = asyncio.Semaphore(4)
             fetched_conditions = await asyncio.gather(
                 *[_fetch_rahvaraamat_condition(client, item["link"], sem) for item in results]
             )
