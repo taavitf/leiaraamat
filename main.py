@@ -92,40 +92,36 @@ async def _run_store_tasks(
     per_store_timeout: float = STORE_TASK_TIMEOUT_SECONDS,
 ) -> Tuple[List[dict], List[str]]:
     """Käivitab poepäringud eraldi ajapiiranguga; tagastab (tulemused, veateated)."""
-
-async def run_stores_with_guard(stores, fetch_one_store, cache_get_stale=None):
-    concurrency = MULTI_STORE_CONCURRENCY if len(stores) > 1 else len(stores)
+    concurrency = MULTI_STORE_CONCURRENCY if len(store_tasks) > 1 else len(store_tasks)
     sem = asyncio.Semaphore(max(1, concurrency))
-    errors = []
-    results = []
 
-    async def _guarded(store_key: str):
+    async def _guarded(
+        store_name: str,
+        coro_factory: Callable[[], Awaitable[List[dict]]],
+    ) -> Tuple[str, List[dict], Optional[str]]:
         async with sem:
             try:
-                store_items = await asyncio.wait_for(
-                    fetch_one_store(store_key),
-                    timeout=STORE_TASK_TIMEOUT_SECONDS,
-                )
-                results.extend(store_items)
+                items = await asyncio.wait_for(coro_factory(), timeout=per_store_timeout)
+                return store_name, items or [], None
             except asyncio.TimeoutError:
-                msg = f"{store_key}: ajapiirang ({STORE_TASK_TIMEOUT_SECONDS:.1f}s)"
-                stale = cache_get_stale(store_key) if cache_get_stale else None
-                if stale:
-                    results.extend(stale)
-                    msg += " (kasutatud vahemälu)"
-                errors.append(msg)
+                return store_name, [], f"{store_name}: ajapiirang ({per_store_timeout}s)"
             except Exception as exc:
-                errors.append(f"{store_key}: {type(exc).__name__}: {exc}")
+                return store_name, [], f"{store_name}: {type(exc).__name__}: {exc}"
 
-    try:
-        await asyncio.wait_for(
-            asyncio.gather(*(_guarded(s) for s in stores)),
-            timeout=SEARCH_TIMEOUT_SECONDS,
-        )
-    except asyncio.TimeoutError:
-        errors.append(f"Koondotsing: ajapiirang ({SEARCH_TIMEOUT_SECONDS:.1f}s)")
+    gathered = await asyncio.gather(
+        *[_guarded(name, fn) for name, fn in store_tasks],
+        return_exceptions=False,
+    )
 
-    return results, errors
+    merged: List[dict] = []
+    errors: List[str] = []
+    for store_name, items, err in gathered:
+        if err:
+            errors.append(err)
+            print(f"HOIATUS [/api/search]: {err}")
+        merged.extend(items)
+
+    return merged, errors
 
 
 def estonian_sort_key(text: str) -> tuple:
@@ -3349,7 +3345,7 @@ async def _execute_bookstore_search(query: str, stores: Optional[str] = None) ->
         else:
             store_tasks = all_tasks
 
-        raw_results, errors = await _run_store_tasks(store_tasks, per_store_timeout=18.0)
+        raw_results, errors = await _run_store_tasks(store_tasks, per_store_timeout=STORE_TASK_TIMEOUT_SECONDS)
 
     matched_results = filter_matching_results(raw_results, query)
     grouped_results = group_and_sort_books(matched_results, query)
