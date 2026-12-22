@@ -17,8 +17,8 @@ STORE_TASK_TIMEOUT_SECONDS = float(os.getenv("STORE_TASK_TIMEOUT_SECONDS", "50.0
 SEARCH_TIMEOUT_SECONDS = float(os.getenv("SEARCH_TIMEOUT_SECONDS", "55.0"))
 MULTI_STORE_CONCURRENCY = int(os.getenv("MULTI_STORE_CONCURRENCY", "4"))
 VANARAAMAT_PROXY_URL = os.getenv("VANARAAMAT_PROXY_URL", "").strip() or None
-VANARAAMAT_RELAY_URL = os.getenv("VANARAAMAT_RELAY_URL", "https://vr-relay.a-t-maa.ee/a-t-maa").rstrip("/")
-VANARAAMAT_RELAY_TOKEN = os.getenv("VANARAAMAT_RELAY_TOKEN", "ui3wyp9rtn7r89wvnji9en8tp4erü03jve80itp4ri4h8ntye489or,p59iy895ur8ut59pyim94uir38j9tu589yu5j87q8094u59p3byecqusotjwaiour98nf").strip()
+VANARAAMAT_RELAY_URL = os.getenv("VANARAAMAT_RELAY_URL", "").rstrip("/")
+VANARAAMAT_RELAY_TOKEN = os.getenv("VANARAAMAT_RELAY_TOKEN", "").strip()
 VANARAAMAT_RELAY_TIMEOUT = float(os.getenv("VANARAAMAT_RELAY_TIMEOUT", "25.0"))
 
 HEADERS = {
