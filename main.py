@@ -17,6 +17,8 @@ STORE_TASK_TIMEOUT_SECONDS = float(os.getenv("STORE_TASK_TIMEOUT_SECONDS", "35.0
 SEARCH_TIMEOUT_SECONDS = float(os.getenv("SEARCH_TIMEOUT_SECONDS", "55.0"))
 MULTI_STORE_CONCURRENCY = int(os.getenv("MULTI_STORE_CONCURRENCY", "4"))
 VANARAAMAT_PROXY_URL = os.getenv("VANARAAMAT_PROXY_URL", "").strip() or None
+VANARAAMAT_RELAY_URL = os.getenv("VANARAAMAT_RELAY_URL", "").rstrip("/")
+VANARAAMAT_RELAY_TOKEN = os.getenv("VANARAAMAT_RELAY_TOKEN", "").strip()
 
 HEADERS = {
     "User-Agent": (
@@ -607,6 +609,12 @@ async def scrape_vanaraamat(
     else client
     )
 
+    def _vanaraamat_relay_headers() -> dict:
+    headers = {"Accept": "application/json"}
+    if VANARAAMAT_RELAY_TOKEN:
+        headers["X-Relay-Token"] = VANARAAMAT_RELAY_TOKEN
+    return headers
+    
     results: List[dict] = []
     seen_links = set()
     candidates: List[dict] = []
