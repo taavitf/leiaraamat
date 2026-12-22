@@ -13,12 +13,13 @@ import httpx
 
 SEARCH_CACHE_TTL_SECONDS = 900  # 15 minutit
 SEARCH_CACHE_MAX_ENTRIES = 256
-STORE_TASK_TIMEOUT_SECONDS = float(os.getenv("STORE_TASK_TIMEOUT_SECONDS", "35.0"))
+STORE_TASK_TIMEOUT_SECONDS = float(os.getenv("STORE_TASK_TIMEOUT_SECONDS", "50.0"))
 SEARCH_TIMEOUT_SECONDS = float(os.getenv("SEARCH_TIMEOUT_SECONDS", "55.0"))
 MULTI_STORE_CONCURRENCY = int(os.getenv("MULTI_STORE_CONCURRENCY", "4"))
 VANARAAMAT_PROXY_URL = os.getenv("VANARAAMAT_PROXY_URL", "").strip() or None
-VANARAAMAT_RELAY_URL = os.getenv("VANARAAMAT_RELAY_URL", "").rstrip("/")
-VANARAAMAT_RELAY_TOKEN = os.getenv("VANARAAMAT_RELAY_TOKEN", "").strip()
+VANARAAMAT_RELAY_URL = os.getenv("VANARAAMAT_RELAY_URL", "https://vr-relay.a-t-maa.ee/a-t-maa").rstrip("/")
+VANARAAMAT_RELAY_TOKEN = os.getenv("VANARAAMAT_RELAY_TOKEN", "ui3wyp9rtn7r89wvnji9en8tp4erü03jve80itp4ri4h8ntye489or,p59iy895ur8ut59pyim94uir38j9tu589yu5j87q8094u59p3byecqusotjwaiour98nf").strip()
+VANARAAMAT_RELAY_TIMEOUT = float(os.getenv("VANARAAMAT_RELAY_TIMEOUT", "25.0"))
 
 HEADERS = {
     "User-Agent": (
@@ -541,10 +542,28 @@ def _parse_vanaraamat_fields_from_html(html: str, page_url: str) -> dict:
     return data
 
 
+def _vanaraamat_relay_headers() -> Dict[str, str]:
+    headers = {"Accept": "application/json"}
+    if VANARAAMAT_RELAY_TOKEN:
+        headers["X-Relay-Token"] = VANARAAMAT_RELAY_TOKEN
+    return headers
+
+
+def _extract_vanaraamat_detail_path(url: str) -> Optional[str]:
+    m = re.match(r"^https?://(?:www\.)?vanaraamat\.ee/(.+?\.htm)(?:[?#].*)?$", url, flags=re.I)
+    if not m:
+        return None
+    rel_path = m.group(1).lstrip("/")
+    if ".." in rel_path or not re.fullmatch(r"[A-Za-z0-9._/-]+\.htm", rel_path):
+        return None
+    return rel_path
+
+
 async def _fetch_vanaraamat_details(
     client: httpx.AsyncClient,
     url: str,
     semaphore: asyncio.Semaphore,
+    relay_client: Optional[httpx.AsyncClient] = None,
 ) -> dict:
     fallback = {
         "in_stock": True,
@@ -567,6 +586,26 @@ async def _fetch_vanaraamat_details(
                 else:
                     await asyncio.sleep(0.08)
 
+                if VANARAAMAT_RELAY_URL:
+                    rel_path = _extract_vanaraamat_detail_path(url)
+                    if not rel_path:
+                        return fallback
+                    r_client = relay_client or client
+                    r_resp = await r_client.get(
+                        f"{VANARAAMAT_RELAY_URL}/vanaraamat/detail",
+                        params={"path": rel_path},
+                        headers=_vanaraamat_relay_headers(),
+                        timeout=20.0,
+                    )
+                    if r_resp.status_code == 202:
+                        return fallback
+                    if r_resp.status_code != 200:
+                        return fallback
+                    data = r_resp.json()
+                    html = data.get("html") or ""
+                    final_url = data.get("url") or url
+                    return _parse_vanaraamat_fields_from_html(html, final_url)
+
                 resp = await client.get(
                     url,
                     headers={
@@ -587,7 +626,6 @@ async def _fetch_vanaraamat_details(
             except Exception as e:
                 print(f"Viga Vanaraamat.ee tootelehe parsimisel ({url}): {repr(e)}")
                 return fallback
-            #print("FETCH ERR:", url, repr(e))
 
     return fallback
 
@@ -598,69 +636,71 @@ async def scrape_vanaraamat(
     include_content_search: bool = False,
     limit: int = 30,
 ) -> List[dict]:
-    """Otsib raamatuid lehelt vanaraamat.ee POST päringuga ja rikastab tootelehe andmetega."""
+    """Otsib raamatuid lehelt vanaraamat.ee (otse, proxy kaudu või relay kaudu) ja rikastab tootelehe andmetega."""
     q = (query or "").strip()
     if not q:
         return []
 
-    vanaraamat_client = (
-    httpx.AsyncClient(follow_redirects=True, timeout=12.0, proxy=VANARAAMAT_PROXY_URL)
-    if VANARAAMAT_PROXY_URL
-    else client
-    )
+    own_client: Optional[httpx.AsyncClient] = None
+    vanaraamat_client = client
+    if not VANARAAMAT_RELAY_URL and VANARAAMAT_PROXY_URL:
+        own_client = httpx.AsyncClient(
+            follow_redirects=True, timeout=12.0, proxy=VANARAAMAT_PROXY_URL
+        )
+        vanaraamat_client = own_client
 
-    def _vanaraamat_relay_headers() -> dict:
-    headers = {"Accept": "application/json"}
-    if VANARAAMAT_RELAY_TOKEN:
-        headers["X-Relay-Token"] = VANARAAMAT_RELAY_TOKEN
-    return headers
-    
     results: List[dict] = []
     seen_links = set()
     candidates: List[dict] = []
 
-    resp = None
     try:
-        get_resp = await client.get(
-            "https://www.vanaraamat.ee/", headers=HEADERS, timeout=12.0
-        )
-
-        payload = {"otsi": q, "submit": "Otsi"}
-        if include_content_search:
-            payload["sisust"] = "jah"
-
-        post_headers = {
-            **HEADERS,
-            "Content-Type": "application/x-www-form-urlencoded",
-            "Referer": "https://www.vanaraamat.ee/",
-        }
-
-        resp = await client.post(
-            "https://www.vanaraamat.ee/?otsi",
-            data=payload,
-            headers=post_headers,
-            timeout=15.0,
-        )
-
-        if resp.status_code == 202 and "Turvakontroll" in resp.text:
-            print(f"[VANARAAMAT] Turvakontroll (HTTP 202) q={q!r}")
-            return results
-
-        if resp.status_code != 200:
-            raise RuntimeError(
-                f"HTTP {resp.status_code} ({resp.url})"
+        if VANARAAMAT_RELAY_URL:
+            relay_resp = await vanaraamat_client.post(
+                f"{VANARAAMAT_RELAY_URL}/vanaraamat/search",
+                json={"q": q, "include_content_search": include_content_search},
+                headers=_vanaraamat_relay_headers(),
+                timeout=25.0,
             )
+            if relay_resp.status_code == 202:
+                print(f"[VANARAAMAT RELAY] Turvakontroll (HTTP 202) q={q!r}")
+                return results
+            if relay_resp.status_code != 200:
+                raise RuntimeError(f"Relay HTTP {relay_resp.status_code}")
+            relay_data = relay_resp.json()
+            resp_text = relay_data.get("html") or ""
+            resp_url = "https://www.vanaraamat.ee/?otsi"
+        else:
+            await vanaraamat_client.get(
+                "https://www.vanaraamat.ee/", headers=HEADERS, timeout=12.0
+            )
+            payload = {"otsi": q, "submit": "Otsi"}
+            if include_content_search:
+                payload["sisust"] = "jah"
 
-        #print(
-            #f"[VANARAAMAT DBG] q={q!r} status={resp.status_code} "
-            #f"url={resp.url} len={len(resp.text)} candidates={len(candidates)}"
-        #)
+            post_headers = {
+                **HEADERS,
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Referer": "https://www.vanaraamat.ee/",
+            }
+            resp = await vanaraamat_client.post(
+                "https://www.vanaraamat.ee/?otsi",
+                data=payload,
+                headers=post_headers,
+                timeout=15.0,
+            )
+            if resp.status_code == 202 and "Turvakontroll" in resp.text:
+                print(f"[VANARAAMAT] Turvakontroll (HTTP 202) q={q!r}")
+                return results
+            if resp.status_code != 200:
+                raise RuntimeError(f"HTTP {resp.status_code} ({resp.url})")
+            resp_text = resp.text
+            resp_url = str(resp.url)
 
-        soup = BeautifulSoup(resp.text, "html.parser")
+        soup = BeautifulSoup(resp_text, "html.parser")
 
         for a in soup.select("a[href]"):
             href = (a.get("href") or "").strip()
-            full_url = urljoin(str(resp.url), href)
+            full_url = urljoin(resp_url, href)
             title = re.sub(r"\s+", " ", a.get_text(" ", strip=True)).strip()
 
             if not full_url.lower().endswith(".htm"):
@@ -695,7 +735,6 @@ async def scrape_vanaraamat(
             exact_auth, exact_year, exact_cond, exact_avail, exact_price = (
                 _extract_vanaraamat_exact_fields(raw_block_html)
             )
-
             author = exact_auth or ""
             av_val = exact_avail or ("Laos" if exact_price is not None else None)
 
@@ -719,7 +758,15 @@ async def scrape_vanaraamat(
         if candidates:
             sem = asyncio.Semaphore(4)
             fetched = await asyncio.gather(
-                *[_fetch_vanaraamat_details(client, c["link"], sem) for c in candidates]
+                *[
+                    _fetch_vanaraamat_details(
+                        vanaraamat_client,
+                        c["link"],
+                        sem,
+                        relay_client=vanaraamat_client if VANARAAMAT_RELAY_URL else None,
+                    )
+                    for c in candidates
+                ]
             )
             for item, det in zip(candidates, fetched):
                 if not det.get("in_stock", True):
@@ -734,20 +781,13 @@ async def scrape_vanaraamat(
                     updated["year"] = det["year"]
                 if det.get("price") is not None:
                     updated["price"] = det["price"]
-
-                if det.get("condition"):
-                    updated["condition"] = det["condition"]
-                elif not updated.get("condition"):
-                    updated["condition"] = "Kasutatud (vt poest)"
-
+                updated["condition"] = det.get("condition") or updated.get("condition") or "Kasutatud (vt poest)"
                 if det.get("availability"):
                     updated["availability"] = det["availability"]
                 elif updated.get("price") is not None:
                     updated["availability"] = "Laos"
-
                 if isinstance(updated.get("price"), (int, float)) and updated["price"] > 0:
                     updated["availability"] = "Laos"
-
                 if det.get("image_url"):
                     updated["image_url"] = det["image_url"]
                 if det.get("description"):
@@ -759,6 +799,9 @@ async def scrape_vanaraamat(
 
     except Exception as e:
         print(f"Viga Vanaraamat.ee otsingul: {repr(e)}")
+    finally:
+        if own_client is not None:
+            await own_client.aclose()
 
     return results
 
