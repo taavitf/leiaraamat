@@ -604,6 +604,11 @@ async def scrape_vanaraamat(
     seen_links = set()
     candidates: List[dict] = []
 
+    print(
+    f"[VANARAAMAT DBG] q={q!r} status={resp.status_code} "
+    f"url={resp.url} len={len(resp.text)} candidates={len(candidates)}"
+    )
+
     try:
         await client.get("https://www.vanaraamat.ee/", headers=HEADERS, timeout=12.0)
 
