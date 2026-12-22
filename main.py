@@ -606,33 +606,50 @@ async def scrape_vanaraamat(
 
     resp = None
     try:
-        await client.get("https://www.vanaraamat.ee/", headers=HEADERS, timeout=12.0)
+        get_resp = await client.get(
+            "https://www.vanaraamat.ee/", headers=HEADERS, timeout=12.0
+        )
 
         payload = {"otsi": q, "submit": "Otsi"}
         if include_content_search:
             payload["sisust"] = "jah"
 
+        post_headers = {
+            **HEADERS,
+            "Content-Type": "application/x-www-form-urlencoded",
+            "Referer": "https://www.vanaraamat.ee/",
+        }
+
         resp = await client.post(
             "https://www.vanaraamat.ee/?otsi",
             data=payload,
-            headers={
-                **HEADERS,
-                "Content-Type": "application/x-www-form-urlencoded",
-                "Referer": "https://www.vanaraamat.ee/",
-            },
+            headers=post_headers,
             timeout=15.0,
         )
-        if resp is None or resp.status_code != 200:
-            print(
-                f"[VANARAAMAT DBG] q={q!r} status={getattr(resp, 'status_code', None)} "
-                f"url={getattr(resp, 'url', None)}"
-            )
-            return results
 
-        print(
-            f"[VANARAAMAT DBG] q={q!r} status={resp.status_code} "
-            f"url={resp.url} len={len(resp.text)} candidates={len(candidates)}"
-        )
+        if resp.status_code == 202:
+            print(
+                f"[VANARAAMAT 202] get_status={get_resp.status_code} "
+                f"url={resp.url} headers={dict(resp.headers)} "
+                f"body={resp.text[:350]!r}"
+            )
+            await asyncio.sleep(1.5)
+            resp = await client.post(
+                "https://www.vanaraamat.ee/?otsi",
+                data=payload,
+                headers=post_headers,
+                timeout=15.0,
+            )
+
+        if resp.status_code != 200:
+            raise RuntimeError(
+                f"HTTP {resp.status_code} ({resp.url})"
+            )
+
+        #print(
+            #f"[VANARAAMAT DBG] q={q!r} status={resp.status_code} "
+            #f"url={resp.url} len={len(resp.text)} candidates={len(candidates)}"
+        #)
 
         soup = BeautifulSoup(resp.text, "html.parser")
 
