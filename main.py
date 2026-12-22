@@ -604,11 +604,7 @@ async def scrape_vanaraamat(
     seen_links = set()
     candidates: List[dict] = []
 
-    print(
-    f"[VANARAAMAT DBG] q={q!r} status={resp.status_code} "
-    f"url={resp.url} len={len(resp.text)} candidates={len(candidates)}"
-    )
-
+    resp = None
     try:
         await client.get("https://www.vanaraamat.ee/", headers=HEADERS, timeout=12.0)
 
@@ -626,8 +622,17 @@ async def scrape_vanaraamat(
             },
             timeout=15.0,
         )
-        if resp.status_code != 200:
+        if resp is None or resp.status_code != 200:
+            print(
+                f"[VANARAAMAT DBG] q={q!r} status={getattr(resp, 'status_code', None)} "
+                f"url={getattr(resp, 'url', None)}"
+            )
             return results
+
+        print(
+            f"[VANARAAMAT DBG] q={q!r} status={resp.status_code} "
+            f"url={resp.url} len={len(resp.text)} candidates={len(candidates)}"
+        )
 
         soup = BeautifulSoup(resp.text, "html.parser")
 
