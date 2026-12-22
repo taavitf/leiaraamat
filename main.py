@@ -16,6 +16,7 @@ SEARCH_CACHE_MAX_ENTRIES = 256
 STORE_TASK_TIMEOUT_SECONDS = float(os.getenv("STORE_TASK_TIMEOUT_SECONDS", "35.0"))
 SEARCH_TIMEOUT_SECONDS = float(os.getenv("SEARCH_TIMEOUT_SECONDS", "55.0"))
 MULTI_STORE_CONCURRENCY = int(os.getenv("MULTI_STORE_CONCURRENCY", "4"))
+VANARAAMAT_PROXY_URL = os.getenv("VANARAAMAT_PROXY_URL", "").strip() or None
 
 HEADERS = {
     "User-Agent": (
@@ -600,6 +601,12 @@ async def scrape_vanaraamat(
     if not q:
         return []
 
+    vanaraamat_client = (
+    httpx.AsyncClient(follow_redirects=True, timeout=12.0, proxy=VANARAAMAT_PROXY_URL)
+    if VANARAAMAT_PROXY_URL
+    else client
+    )
+
     results: List[dict] = []
     seen_links = set()
     candidates: List[dict] = []
@@ -627,19 +634,9 @@ async def scrape_vanaraamat(
             timeout=15.0,
         )
 
-        if resp.status_code == 202:
-            print(
-                f"[VANARAAMAT 202] get_status={get_resp.status_code} "
-                f"url={resp.url} headers={dict(resp.headers)} "
-                f"body={resp.text[:350]!r}"
-            )
-            await asyncio.sleep(1.5)
-            resp = await client.post(
-                "https://www.vanaraamat.ee/?otsi",
-                data=payload,
-                headers=post_headers,
-                timeout=15.0,
-            )
+        if resp.status_code == 202 and "Turvakontroll" in resp.text:
+            print(f"[VANARAAMAT] Turvakontroll (HTTP 202) q={q!r}")
+            return results
 
         if resp.status_code != 200:
             raise RuntimeError(
